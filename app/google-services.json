@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "227855439713",
+    "project_id": "notesappcrud-jc",
+    "storage_bucket": "notesappcrud-jc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:227855439713:android:4b6b781ef78164254c1720",
+        "android_client_info": {
+          "package_name": "com.example.notesappcrudjetpackcompose"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDq8U_rQPg-fcSXiQ9-guNFw4BYUIrn0tE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
