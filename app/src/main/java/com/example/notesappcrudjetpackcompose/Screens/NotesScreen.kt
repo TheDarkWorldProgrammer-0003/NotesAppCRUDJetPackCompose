@@ -2,11 +2,13 @@ package com.example.notesappcrudjetpackcompose.Screens
 
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CornerSize
@@ -16,14 +18,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,73 +43,96 @@ import androidx.navigation.NavHostController
 import com.example.notesappcrudjetpackcompose.Models.Notes
 import com.example.notesappcrudjetpackcompose.ui.theme.colorBlack
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.toObjects
-
 
 @Composable
 fun NotesScreen(navHostController: NavHostController) {
     val db = FirebaseFirestore.getInstance()
-    // FIX 1: Renamed 'notes' to 'notesCollection' to avoid conflict and improve clarity.
     val notesCollection = db.collection("notes")
 
-    // FIX 2: The 'remember' block should only initialize the list.
-    // The 'LaunchedEffect' was moved out of the 'remember' block.
-    val notesList = remember {
-        mutableStateListOf<Notes>()
-    }
+    // FIX 1: Use `mutableStateOf` for a single boolean value, not `mutableStateListOf`.
+    var isLoading by remember { mutableStateOf(true) }
+    val notesList = remember { mutableStateOf<List<Notes>>(emptyList()) }
 
-    // FIX 3: 'LaunchedEffect' must be called directly within a Composable's scope, not inside 'remember'.
-    // It's used here to listen for real-time updates from Firestore.
-    LaunchedEffect(Unit) {
-        // FIX 4: Use the correct variable 'notesCollection' to add the snapshot listener.
-        val listener = notesCollection.addSnapshotListener { value, error ->
-            // Handle potential errors from Firestore.
+    // FIX 2: Use `DisposableEffect` to manage the listener lifecycle.
+    // This ensures the listener is attached when the composable enters the screen
+    // and detached when it leaves, preventing memory leaks.
+    DisposableEffect(Unit) {
+        val listenerRegistration: ListenerRegistration = notesCollection.addSnapshotListener { snapshot, error ->
             if (error != null) {
                 Log.e("FirestoreError", "Listen failed.", error)
+                isLoading = false
                 return@addSnapshotListener
             }
 
-            // If there's data, convert it to a list of Notes objects.
-            if (value != null) {
-                // FIX 5: Use the 'toObjects' extension function to map the documents.
-                val data = value.toObjects<Notes>()
-                // FIX 6: Clear the list before adding new data to prevent duplication.
-                notesList.clear()
-                // Add all the new data to the state list, which triggers a recomposition.
-                notesList.addAll(data)
+            if (snapshot != null) {
+                // Use the correct `toObjects<Notes>()` extension function.
+                val data = snapshot.toObjects<Notes>()
+                notesList.value = data
             }
+            isLoading = false
         }
-        // It's good practice to remove the listener when the composable leaves the screen.
-        // onDispose {} // Note: A more advanced implementation would use produceState or a ViewModel to manage the listener lifecycle.
+
+        // The `onDispose` block is called when the composable is removed from the screen.
+        onDispose {
+            listenerRegistration.remove()
+        }
     }
 
-
-    Scaffold(floatingActionButton = {
-        FloatingActionButton(
-            contentColor = Color.White,
-            containerColor = Color.Red,
-            shape = RoundedCornerShape(corner = CornerSize(100.dp)),
-            onClick = { /*TODO*/ }) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Add Note")
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { /* TODO: Navigate to Add Note Screen */ },
+                containerColor = Color.Red,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(corner = CornerSize(100.dp))
+            ) {
+                Icon(imageVector = Icons.Default.Add, contentDescription = "Add Note")
+            }
         }
-    }) { innerPadding ->
+    ) { innerPadding ->
         Box(
             modifier = Modifier
                 .padding(innerPadding)
                 .background(colorBlack)
                 .fillMaxSize()
         ) {
-
             Column(modifier = Modifier.padding(15.dp)) {
                 Text(
-                    text = "Create Notes\nCRUD & Compose", style = TextStyle(
-                        color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold
+                    text = "Create Notes\nCRUD & Compose",
+                    style = TextStyle(
+                        color = Color.White,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 )
-                LazyColumn {
-                    // FIX 7: 'notesList' is now correctly referenced here.
-                    items(notesList) { notes ->
-                        ListItems(notes)
+
+                // FIX 3: Simplified logic. Show a progress indicator while loading,
+                // otherwise show the list.
+                if (isLoading) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(), // Fill the whole screen
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(50.dp) // Make it a bit bigger
+                        )
+                    }
+                } else {
+                    // FIX 4: There should only be one LazyColumn.
+                    LazyColumn(modifier = Modifier.padding(top = 16.dp)) {
+                        items(notesList.value) { note ->
+                            ListItems(
+                                notes = note,
+                                onEditClick = {
+                                    // TODO: Handle Edit Action
+                                },
+                                onDeleteClick = {
+                                    // TODO: Handle Delete Action
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -110,53 +140,90 @@ fun NotesScreen(navHostController: NavHostController) {
     }
 }
 
-
 @Composable
-@Preview
-fun ListItemsPreview() {
-    ListItems(
-        notes = Notes(
-            id = "lkhchls",
-            title = "Note 1",
-            content = "This is the content of Note 1"
-        )
-    )
-}
+fun ListItems(
+    notes: Notes,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    // State to control the visibility of the dropdown menu
+    var isMenuExpanded by remember { mutableStateOf(false) }
 
-
-@Composable
-fun ListItems(notes: Notes) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp),
         colors = CardDefaults.cardColors(containerColor = Color.DarkGray)
-
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp)
+        ) {
             Column(
                 modifier = Modifier
-                    .padding(16.dp)
                     .align(Alignment.CenterStart)
+                    .padding(end = 40.dp) // Add padding to prevent text from overlapping with the icon
             ) {
                 Text(
                     text = notes.title,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
                 Text(
                     text = notes.content,
-                    color = Color.White
+                    color = Color.LightGray,
+                    fontSize = 14.sp,
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = "More options",
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-            )
+
+            // Box to wrap the icon and the dropdown menu
+            Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "More options",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .clickable { isMenuExpanded = true } // Open the menu on click
+                        .padding(8.dp)
+                )
+
+                // DropdownMenu is defined here
+                DropdownMenu(
+                    expanded = isMenuExpanded,
+                    onDismissRequest = { isMenuExpanded = false } // Close the menu
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Update") },
+                        onClick = {
+                            onEditClick()
+                            isMenuExpanded = false // Close menu after click
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = {
+                            onDeleteClick()
+                            isMenuExpanded = false // Close menu after click
+                        }
+                    )
+                }
+            }
         }
     }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun ListItemsPreview() {
+    ListItems(
+        notes = Notes(id = "1", title = "Sample Note", content = "This is some sample content for the preview."),
+        onEditClick = {},
+        onDeleteClick = {}
+    )
 }
